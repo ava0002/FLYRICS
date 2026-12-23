@@ -1,1 +1,2 @@
 FLYRICS is a floating , translucent window which displays the lyrics of songs so that you can sing along them while working without having to open Apple Music or Spotify repeatedly . You can also customize its size , transparency , color and many more things according to your needs in the app . I hope you have a good time working and singing alone
+I'm checking how the readme works
