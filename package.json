@@ -1,0 +1,43 @@
+{
+  "name": "trylic",
+  "productName": "Trylic",
+  "version": "2.1.0",
+  "author": "ava0002",
+  "private": true,
+  "description": "Floating synced lyrics for Apple Music and Spotify on Windows",
+  "repository": "github:ava0002/Trylic",
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test",
+    "dist": "electron-builder --win nsis --x64 --publish never"
+  },
+  "dependencies": {
+    "electron-store": "10.1.0"
+  },
+  "devDependencies": {
+    "electron": "45.8.1",
+    "electron-builder": "^26.0.12"
+  },
+  "build": {
+    "appId": "io.github.ava0002.trylic",
+    "files": [
+      "src/**/*",
+      "package.json"
+    ],
+    "win": {
+      "icon": "src/wave.ico",
+      "artifactName": "Trylic-Setup-x64.exe"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "runAfterFinish": true
+    },
+    "toolsets": {
+      "winCodeSign": "1.1.0"
+    }
+  }
+}
