@@ -4,6 +4,8 @@ FLYRICS displays lyrics in a floating Windows overlay while Apple Music or Spoti
 
 [![Download for Windows x64](https://img.shields.io/badge/Download_for_Windows-x64-16754A?style=for-the-badge)](https://github.com/ava0002/FLYRICS/releases/latest/download/FLYRICS-Setup-x64.exe)
 
+Can’t download FLYRICS? [Watch the demo on Google Drive](https://drive.google.com/file/d/10lP9hlfHamaGQHcKo0joGwF1cm8GyKrG/view?usp=sharing).
+
 Run [FLYRICS-Setup-x64.exe](https://github.com/ava0002/FLYRICS/releases/latest/download/FLYRICS-Setup-x64.exe) to install the app. No Node.js installation is needed. The installer is unsigned, so Windows may show an unknown publisher warning. [Release notes and checksum](https://github.com/ava0002/FLYRICS/releases/latest)
 
 ![FLYRICS overlay preview](docs/preview.png)
