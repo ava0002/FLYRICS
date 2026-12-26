@@ -1,0 +1,42 @@
+name: Windows release
+on:
+  push:
+    tags: ['v*.*.*']
+permissions:
+  contents: write
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Check stable release version
+        shell: pwsh
+        run: |
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          if ($version -notmatch '^\d+\.\d+\.\d+$' -or $env:GITHUB_REF_NAME -cne "v$version") {
+            throw "Tag must match the stable package version"
+          }
+      - run: npm ci
+      - run: npm test
+      - run: npm run test:ui
+      - run: npm run dist
+      - name: Publish installer and update feed together
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $file = "dist/FLYRICS-Setup-x64.exe"
+          $hash = (Get-FileHash $file -Algorithm SHA512).Hash
+          $expected = [Convert]::ToBase64String([Convert]::FromHexString($hash))
+          if (!(Select-String -Path dist/latest.yml -Pattern $expected -SimpleMatch -Quiet)) {
+            throw "Installer checksum does not match update metadata"
+          }
+          $sha = (Get-FileHash $file -Algorithm SHA256).Hash
+          gh release create $env:GITHUB_REF_NAME $file "$file.blockmap" dist/latest.yml --verify-tag --title "FLYRICS $env:GITHUB_REF_NAME" --generate-notes --notes "Windows x64 installer. SHA-256 $sha" --latest

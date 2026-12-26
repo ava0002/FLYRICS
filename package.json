@@ -1,7 +1,7 @@
 {
   "name": "flyrics",
   "productName": "FLYRICS",
-  "version": "2.1.1",
+  "version": "2.1.2",
   "author": "ava0002",
   "private": true,
   "description": "Floating synced lyrics for Apple Music and Spotify on Windows",
@@ -10,11 +10,12 @@
   "scripts": {
     "start": "electron .",
     "test": "node --test",
-    "test:ui": "electron checks/click-through.cjs && electron checks/smoke.cjs && electron checks/layout.cjs",
+    "test:ui": "electron checks/click-through.cjs && electron checks/smoke.cjs && electron checks/layout.cjs && electron checks/updates.cjs",
     "dist": "electron-builder --win nsis --x64 --publish never"
   },
   "dependencies": {
-    "electron-store": "10.1.0"
+    "electron-store": "10.1.0",
+    "electron-updater": "6.8.11"
   },
   "devDependencies": {
     "electron": "45.8.1",
@@ -40,6 +41,11 @@
     },
     "toolsets": {
       "winCodeSign": "1.1.0"
+    },
+    "publish": {
+      "provider": "github",
+      "owner": "ava0002",
+      "repo": "FLYRICS"
     }
   }
 }

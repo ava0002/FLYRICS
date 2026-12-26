@@ -39,6 +39,7 @@ let quitting = false;
 app.on('before-quit', () => { quitting = true; });
 let mainWindow;
 let tray;
+let updates;
 let settingsPanel;
 let settingsActions = [];
 let playbackTimer;
@@ -204,6 +205,21 @@ function createTray() {
   tray = new Tray(nativeImage.createFromPath(iconPath));
   tray.on('click', revealOverlay);
   tray.setToolTip('FLYRICS');
+  if (app.isPackaged && process.platform === 'win32') {
+    updates = require('./updates').createUpdates({
+      updater: require('electron-updater').autoUpdater,
+      version: app.getVersion(),
+      refresh: rebuildTrayMenu,
+      notify(title, content) {
+        if (!quitting && !tray.isDestroyed()) tray.displayBalloon({title, content});
+      },
+      openNotes(version) {
+        const url = 'https://github.com/ava0002/FLYRICS/releases/tag/v' + encodeURIComponent(version);
+        require('electron').shell.openExternal(url).catch(() => {});
+      },
+    });
+    updates.start();
+  }
   rebuildTrayMenu();
 }
 
@@ -377,7 +393,11 @@ function rebuildTrayMenu() {
     },
   ];
   settingsActions = items;
-  tray.setContextMenu(Menu.buildFromTemplate(items));
+  // Keep installation actions in the native menu only, outside renderer IPC.
+  const nativeItems = updates
+    ? [...items.slice(0, -1), ...updates.menu(), {type: 'separator'}, items.at(-1)]
+    : items;
+  tray.setContextMenu(Menu.buildFromTemplate(nativeItems));
   refreshPanel();
 }
 
@@ -748,6 +768,7 @@ app.whenReady().then(() => {
 });
 
 app.on('will-quit', () => {
+  updates?.stop();
   settingsPanel?.destroy();
   stopClock();
   media.stop();

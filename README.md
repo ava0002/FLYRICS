@@ -14,6 +14,14 @@ Start playback in the Windows desktop player. Open the gear menu and choose **Mu
 
 Wrapped lyrics scale to fit the overlay. In very small windows the active line takes priority and unusually long text can scroll. The 🎵 indicator appears only for explicitly marked music cues lasting at least two seconds.
 
+## Updates
+
+Install v2.1.2 or newer manually once. The Windows app checks GitHub Releases at startup and every six hours while running. You can also right-click the FLYRICS tray icon and choose **Check for Updates**. If offline, playback controls keep working and you can retry later.
+
+Choose **What's New** to see release notes or **Download Update** to download in the background. The tray menu shows progress. Once the installer passes its checksum check, choose **Install & Restart** or **Remind Me Later**. Reminders run after six hours while the app stays open. Quitting normally does not install updates. The installer uses the existing preferences folder.
+
+Update checks contact GitHub without sending track information. Installers are unsigned. The SHA-512 check compares a download with GitHub's release metadata and does not authenticate a Windows publisher.
+
 ## Controls
 
 | Shortcut | Action |
@@ -47,3 +55,16 @@ npm run dist
 ```
 
 The UI checks require a Windows desktop and use simulated playback. The x64 installer is written to `dist\FLYRICS-Setup-x64.exe`. If the packaging helper reports that Windows cannot create symbolic links, use a build environment with symlink privileges, such as Windows with Developer Mode enabled.
+
+## Publishing a Windows update
+
+Maintainers should commit the new stable version in both package files and push a matching version tag. For example, from a clean main branch after committing the code changes, run
+
+```powershell
+npm version patch
+git push origin main
+$version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+git push origin "v$version"
+```
+
+Only a version tag triggers the Windows release workflow. The runner checks the tag against the package version, runs the tests, builds the NSIS installer, verifies its checksum and publishes the installer, blockmap and latest.yml together. A normal branch push does not publish a release. Keep the installer filename stable for the README download link.
