@@ -19,7 +19,7 @@ app.on('second-instance', revealOverlay);
 
 const DEFAULT_ADVANCE = 1850;
 const store = new Store({
-  name: 'trylic-data',
+  name: 'flyrics-data',
   defaults: {
     provider: 'apple',
     mode: 'context',
@@ -37,6 +37,8 @@ const MUSIC_SYMBOL = '🎵';
 const MIN_INSTRUMENTAL_GAP_MS = 5200;
 const MIN_BOUNDARY_BUFFER_MS = 1100;
 
+let quitting = false;
+app.on('before-quit', () => { quitting = true; });
 let mainWindow;
 let tray;
 let settingsPanel;
@@ -137,6 +139,7 @@ function lyricStatus(track) {
 }
 
 let hiddenByPause = false;
+let overlayReady = false;
 
 function createWindow() {
   const saved = store.get('windowBounds');
@@ -166,12 +169,13 @@ function createWindow() {
 
   mainWindow.setAlwaysOnTop(true, 'screen-saver');
   mainWindow.once('ready-to-show', () => {
+    overlayReady = true;
     if (!hiddenByPause) mainWindow.showInactive();
   });
   mainWindow.loadFile(path.join(__dirname, 'renderer', 'index.html'));
 
   mainWindow.on('close', (event) => {
-    if (!app.isQuiting) {
+    if (!quitting) {
       event.preventDefault();
       mainWindow.hide();
     }
@@ -200,7 +204,7 @@ function persistWindowBounds() {
 function createTray() {
   tray = new Tray(nativeImage.createFromPath(iconPath));
   tray.on('click', revealOverlay);
-  tray.setToolTip('Trylic');
+  tray.setToolTip('FLYRICS');
   rebuildTrayMenu();
 }
 
@@ -335,6 +339,8 @@ function rebuildTrayMenu() {
       click: () => {
         const next = !store.get('autoHideWhenPaused');
         store.set('autoHideWhenPaused', next);
+        if (next) keepVisible = false;
+        else if (hiddenByPause) revealOverlay();
         pushUiState();
         rebuildTrayMenu();
       },
@@ -367,7 +373,6 @@ function rebuildTrayMenu() {
     {
       label: 'Quit',
       click: () => {
-        app.isQuiting = true;
         app.quit();
       },
     },
@@ -678,8 +683,11 @@ async function pollPlayback(version) {
     if (playback.is_playing) keepVisible = false;
     if (!keepVisible && !playback.is_playing && store.get('autoHideWhenPaused')) {
       stopClock();
-      if (mainWindow?.isVisible()) mainWindow.hide();
-      hiddenByPause = true;
+      // A manually hidden window must stay hidden on resume.
+      if (!overlayReady || mainWindow.isVisible()) {
+        hiddenByPause = true;
+        mainWindow.hide();
+      }
       pushUiState({ status: 'Paused. Overlay hidden until playback resumes.' });
       return;
     }

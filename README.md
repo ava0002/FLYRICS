@@ -1,2 +1,41 @@
-FLYRICS is a floating , translucent window which displays the lyrics of songs so that you can sing along them while working without having to open Apple Music or Spotify repeatedly . You can also customize its size , transparency , color and many more things according to your needs in the app . I hope you have a good time working and singing alone
-I'm checking how the readme works
+# FLYRICS
+
+FLYRICS displays lyrics in a floating Windows overlay while Apple Music or Spotify plays. Choose a single line or three lines, then adjust the theme, opacity, scale and timing from the gear menu.
+
+![FLYRICS overlay preview](docs/preview.png)
+
+## Run on Windows
+
+Install Node.js 22.16 or newer with npm. From the repository folder, run
+
+```powershell
+npm ci
+npm start
+```
+
+Start playback in the Windows desktop player. Open the gear menu and choose **Music Source** to switch from Apple Music to Spotify. Windows provides playback information. Lyrics lookup requires internet access and sends track metadata to external lyrics providers. Some songs only have unsynchronized lyrics or no matching lyrics.
+
+## Controls
+
+| Shortcut | Action |
+| --- | --- |
+| Ctrl + Shift + M | Switch between one and three lines |
+| Ctrl + Shift + Up or Down | Change overlay size |
+| Ctrl + Shift + Left or Right | Adjust timing by 100 ms |
+| Ctrl + Shift + I | Toggle click-through |
+
+Click a displayed line when you hear it to adjust synchronization. Click the tray icon to restore a hidden window. Use **Quit** in the tray menu to exit.
+
+## Existing installations
+
+The installer keeps the original Windows upgrade ID. The renamed app uses a new preferences file. To keep earlier settings, exit the app and copy your previous preferences JSON file to `%APPDATA%\FLYRICS\flyrics-data.json` before the first launch. Create the folder if needed. Back up any existing settings before replacing them.
+
+## Test and build
+
+```powershell
+npm test
+npm run test:ui
+npm run dist
+```
+
+The UI checks require a Windows desktop and use simulated playback. The x64 installer is written to `dist\FLYRICS-Setup-x64.exe`. If the packaging helper reports that Windows cannot create symbolic links, use a build environment with symlink privileges, such as Windows with Developer Mode enabled.

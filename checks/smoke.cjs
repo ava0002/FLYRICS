@@ -1,0 +1,87 @@
+const { app, BrowserWindow, globalShortcut } = require('electron');
+const fs = require('node:fs');
+const path = require('node:path');
+const assert = require('node:assert/strict');
+const { setTimeout: delay } = require('node:timers/promises');
+
+app.disableHardwareAcceleration();
+const profile = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'flyrics-check-'));
+app.setPath('userData', profile);
+globalShortcut.register = () => true;
+const commands = [];
+let sample = { title: 'Fixture', artist: 'Test', duration: 90000, position: 0, playing: true };
+require('../src/media').request = async (_, action) => {
+  if (action === 'read') return sample;
+  commands.push(action);
+  return { ok: true };
+};
+require('../src/lyrics').lookup = async () => ({
+  kind: 'synced', lines: [{ timeMs: 0, text: 'A' }, { timeMs: 4000, text: 'B' }]
+});
+
+// Keep both windows off the user's desktop while exercising their real renderers.
+const visible = new Set();
+const errors = [];
+app.on('browser-window-created', (_, win) => {
+  win.show = win.showInactive = () => visible.add(win);
+  win.isVisible = () => visible.has(win);
+  win.hide = () => visible.delete(win);
+  win.webContents.on('console-message', details => {
+    if (details.level === 'error') errors.push(details.message);
+  });
+});
+async function until(check, label) {
+  for (let n = 0; n < 80; n++) {
+    if (await check()) return;
+    await delay(50);
+  }
+  throw Error(label + ' timed out. ' + errors.join(' '));
+}
+require('../src/main');
+async function test() {
+  await app.whenReady();
+  const [overlay] = BrowserWindow.getAllWindows();
+  const run = js => overlay.webContents.executeJavaScript(js);
+  await until(() => !overlay.webContents.isLoading() && run("document.querySelector('#currentLine')?.textContent === 'A'"), 'Initial line');
+  assert.equal(await run('document.title'), 'FLYRICS');
+  assert(fs.existsSync(path.join(profile, 'flyrics-data.json')));
+  sample.position = 3000;
+  await until(() => run("document.querySelector('#currentLine').textContent === 'B'"), 'Seek');
+  await run("overlayApi.setMode('focus')");
+  await until(() => run("document.querySelector('#overlay').classList.contains('mode-focus')"), 'Mode');
+  await run("document.querySelectorAll('[data-action]').forEach(b => b.click())");
+  await until(() => commands.length === 3, 'Controls');
+  assert.deepEqual(commands, ['previous', 'toggle', 'next']);
+  await run("document.querySelector('#settings').click()");
+  const panel = () => BrowserWindow.getAllWindows().find(w => w !== overlay);
+  await until(() => panel() && visible.has(panel()), 'Settings');
+  const menu = js => panel().webContents.executeJavaScript(js);
+  async function choose(label) {
+    await until(() => menu("!!Array.from(document.querySelectorAll('button')).find(b => b.textContent === " + JSON.stringify(label) + " && (b.click(), true))"), label);
+  }
+  await choose('Theme');
+  await choose('Neon Pulse');
+  await menu("document.querySelector('.back').click()");
+  await choose('Auto-Hide on Pause');
+  sample.playing = false;
+  await until(() => !visible.has(overlay), 'Hide paused overlay');
+  await choose('Auto-Hide on Pause');
+  await until(() => visible.has(overlay), 'Restore paused overlay when auto-hide disabled');
+  await until(() => run("document.querySelector('#overlay').dataset.theme === 'neon'"), 'Theme');
+  await choose('Auto-Hide on Pause');
+  await until(() => !visible.has(overlay), 'Hide again');
+  sample.playing = true;
+  await until(() => visible.has(overlay), 'Resume');
+  await run('overlayApi.hideOverlay()');
+  sample.playing = false;
+  await delay(600);
+  sample.playing = true;
+  await delay(600);
+  assert.equal(visible.has(overlay), false, 'Respect manual hide on resume');
+  sample = {};
+  await until(() => run("document.querySelector('#focusLine').textContent === ''"), 'Clear disconnected track');
+  assert.deepEqual(errors, []);
+  console.log('Overlay, seek, mode, controls, settings, auto-hide and disconnect passed');
+}
+setTimeout(() => app.exit(2), 20000);
+test().then(() => app.exit(0), err => { console.error(err); app.exit(1); });

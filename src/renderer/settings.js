@@ -8,6 +8,7 @@ const node = (tag, parent, text = '') => {
 let items = [];
 let group = null;
 function render() {
+  if (!items.length) return;
   const focus = document.activeElement.id;
   const fragment = document.createDocumentFragment();
   function entry(item, i) {
