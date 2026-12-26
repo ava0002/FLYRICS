@@ -47,9 +47,18 @@ function request(provider, action) {
   });
 }
 
-function playback(data, provider = 'apple') {
+function playback(data, provider = 'apple', receivedAt = Date.now()) {
   if (!data.title) return null;
-  const { title, duration, position, playing } = data;
+  const {title, playing, updatedAt, sampled} = data;
+  const duration = Number.isFinite(data.duration) && data.duration > 0 ? data.duration : 0;
+  const position = Number.isFinite(data.position) ? Math.max(0, data.position) : 0;
+  const rate = Number.isFinite(data.rate) && data.rate >= 0 ? data.rate : 1;
+  const transit = Number.isFinite(sampled) ? Math.max(0, Math.min(500, receivedAt - sampled)) : 0;
+  // The Windows timeline may legitimately be anchored at the beginning of a
+  // song. Reject impossible ages instead of arbitrarily capping valid anchors.
+  const age = Number.isFinite(updatedAt) && updatedAt > 0 ? sampled - updatedAt : NaN;
+  const valid = age >= 0 && (duration ? position + age * rate <= duration + 1000 : age <= 30000);
+  const elapsed = playing ? (valid ? age : 0) + transit : 0;
   let { artist, album } = data;
   if (!album && artist?.includes(' — ')) {
     const split = artist.lastIndexOf(' — ');
@@ -58,9 +67,9 @@ function playback(data, provider = 'apple') {
   }
   return {
     is_playing: playing,
-    rate: data.rate ?? 1,
-    progress_ms: Math.max(0, position || 0) + (playing && data.sampled
-      ? Math.max(0, Math.min(500, Date.now() - data.sampled)) * (data.rate ?? 1) : 0),
+    rate,
+    anchor: {position, updatedAt: valid ? updatedAt : null, transit, age: valid ? age : 0},
+    progress_ms: Math.min(duration || Infinity, position + elapsed * rate),
     item: {
       id: provider + ':' + JSON.stringify([title, artist, album, duration]),
       name: title,

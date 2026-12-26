@@ -26,14 +26,17 @@ function Read-Player($provider, $action) {
     $song = Wait-MediaResult ($session.TryGetMediaPropertiesAsync()) $metadataType
     $info = $session.GetPlaybackInfo()
     $time = $session.GetTimelineProperties()
-    $playing = $info.PlaybackStatus.ToString() -eq 'Playing'
-    $rate = 1
-    $position = $time.Position.TotalMilliseconds
-    if ($playing -and $time.LastUpdatedTime.Year -gt 2000) {
-        $rate = if ($null -eq $info.PlaybackRate) { 1 } else { $info.PlaybackRate }
-        $position += [Math]::Max(0.0, ([DateTimeOffset]::UtcNow - $time.LastUpdatedTime).TotalMilliseconds) * $rate
+    # Keep the raw anchor and its timestamp together. Project once at the receiving
+    # clock, so repeated reads cannot add the age of a paused anchor twice.
+    $sampled = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+    $updated = if ($time.LastUpdatedTime.Year -gt 2000) { $time.LastUpdatedTime.ToUnixTimeMilliseconds() } else { $null }
+    $rate = if ($null -eq $info.PlaybackRate) { 1 } else { $info.PlaybackRate }
+    return @{
+        title=$song.Title; artist=$song.Artist; album=$song.AlbumTitle
+        duration=$time.EndTime.TotalMilliseconds; position=$time.Position.TotalMilliseconds
+        playing=($info.PlaybackStatus.ToString() -eq 'Playing'); rate=$rate
+        updatedAt=$updated; sampled=$sampled
     }
-    return @{title=$song.Title; artist=$song.Artist; album=$song.AlbumTitle; duration=$time.EndTime.TotalMilliseconds; position=$position; playing=$playing; rate=$rate; sampled=[DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()}
 }
 while ($null -ne ($line = [Console]::ReadLine())) {
     try { $reply = Read-Player @($line.Split(' '))[0] @($line.Split(' '))[1] }

@@ -2,6 +2,12 @@ const { app, screen, BrowserWindow, Menu, Tray, ipcMain, nativeImage, globalShor
 const media = require('./media');
 const path = require('path');
 const Store = require('electron-store').default;
+const preview = app.getVersion().includes('-preview.');
+if (preview) {
+  const folder = path.join(app.getPath('appData'), 'FLYRICS Sync Preview');
+  require('node:fs').mkdirSync(folder, {recursive:true});
+  app.setPath('userData', folder);
+}
 if (!app.requestSingleInstanceLock()) {
   app.quit();
   return;
@@ -17,18 +23,20 @@ function revealOverlay() {
 }
 app.on('second-instance', revealOverlay);
 
-const DEFAULT_ADVANCE = 1850;
+// A previous release persisted one global advance, including a default of 1850 ms.
+// Leave old preferences untouched. Any explicit fine tuning now ends with this track.
+let trackCorrection = 0;
+const { frameAt, displayedLines } = require('./timeline');
 const store = new Store({
   name: 'flyrics-data',
   defaults: {
-    provider: 'apple',
+    provider: preview ? 'spotify' : 'apple',
     mode: 'context',
     opacity: 0.82,
     zoom: 1,
     theme: 'sleek',
     clickThrough: false,
     autoHideWhenPaused: false,
-    lyricOffsetMs: DEFAULT_ADVANCE,
     windowBounds: { width: 560, height: 220, x: 80, y: 80 },
   },
 });
@@ -51,7 +59,7 @@ function selectProvider(provider, launch = false) {
   if (!['apple', 'spotify'].includes(provider)) return;
   store.set('provider', provider);
   generation++;
-  clearInterval(playbackTimer);
+  clearTimeout(playbackTimer);
   resetLyrics();
   hiddenByPause = false;
   keepVisible = true;
@@ -79,6 +87,7 @@ async function control(action) {
   } catch {
     if (version !== generation) return;
     warningUntil = Date.now() + 3000;
+    lastFrame = null;
     pushStatus('Start playback in the selected Windows app to use controls.');
   }
 }
@@ -93,7 +102,9 @@ let retries = 0;
 
 let clockSample;
 let lineTimer;
+let lastFrame;
 function stopClock() {
+  lastFrame = null;
   clearTimeout(lineTimer);
   clockSample = null;
 }
@@ -101,6 +112,10 @@ function resetLyrics() {
   stopClock();
   lyricRequest?.abort();
   currentTrackId = null;
+  if (trackCorrection !== 0) {
+    trackCorrection = 0;
+    rebuildTrayMenu();
+  }
   lyricResult = {};
   retryAt = Infinity;
   retries = 0;
@@ -122,8 +137,8 @@ async function loadLyrics(track) {
   lyricRequest.abort();
   if (result.lines) result = {...result, lines: prepareLines(result.lines, track.duration_ms)};
   if (!lyricResult.text || result.lines || result.text) lyricResult = result;
-  renderClock();
   if (result.retry && retries < 3) retryAt = Date.now() + [8000, 20000, 60000][retries++];
+  renderClock();
 }
 
 function lyricStatus(track) {
@@ -192,6 +207,8 @@ function createWindow() {
     mainWindow.webContents.setZoomFactor(store.get('zoom'));
     applyClickThrough(store.get('clickThrough'));
     pushUiState();
+    lastFrame = null;
+    renderClock();
   });
 }
 
@@ -204,8 +221,8 @@ function persistWindowBounds() {
 function createTray() {
   tray = new Tray(nativeImage.createFromPath(iconPath));
   tray.on('click', revealOverlay);
-  tray.setToolTip('FLYRICS');
-  if (app.isPackaged && process.platform === 'win32') {
+  tray.setToolTip(preview ? 'FLYRICS Sync Preview' : 'FLYRICS');
+  if (!preview && app.isPackaged && process.platform === 'win32') {
     updates = require('./updates').createUpdates({
       updater: require('electron-updater').autoUpdater,
       version: app.getVersion(),
@@ -230,7 +247,6 @@ function rebuildTrayMenu() {
   const theme = store.get('theme');
   const clickThrough = store.get('clickThrough');
   const autoHideWhenPaused = store.get('autoHideWhenPaused');
-  const lyricOffsetMs = store.get('lyricOffsetMs');
 
   const items = [
     {
@@ -361,7 +377,7 @@ function rebuildTrayMenu() {
       },
     },
     {
-      label: `Sync Offset (${lyricOffsetMs}ms)`,
+      label: trackCorrection ? 'This track (' + trackCorrection + ' ms)' : 'Timing · Automatic',
       submenu: [
         {
           label: 'Advance Lyrics 100 ms',
@@ -373,7 +389,7 @@ function rebuildTrayMenu() {
         },
         { label: 'Advance Lyrics 500 ms', click: () => adjustSync(500) },
         { label: 'Delay Lyrics 500 ms', click: () => adjustSync(-500) },
-        { label: 'Reset to 1,850 ms earlier', click: () => setSync(DEFAULT_ADVANCE) },
+        { label: 'Use automatic timing', click: () => setSync(0) },
       ],
     },
     {
@@ -498,83 +514,18 @@ function registerShortcuts() {
     rebuildTrayMenu();
   });
   globalShortcut.register('CommandOrControl+Shift+I', () => toggleClickThrough());
-  globalShortcut.register('CommandOrControl+Shift+Right', () => adjustSync(100));
-  globalShortcut.register('CommandOrControl+Shift+Left', () => adjustSync(-100));
 }
 
 function adjustSync(delta) {
-  setSync(Number(store.get('lyricOffsetMs')) + delta);
+  setSync(trackCorrection + delta);
 }
 
 function setSync(value) {
-  const ms = Math.max(-4000, Math.min(4000, Math.round(value)));
-  store.set('lyricOffsetMs', ms);
+  if (!currentTrackId || !lyricResult.lines?.length) return;
+  trackCorrection = Math.max(-4000, Math.min(4000, value));
   renderClock();
-  const amount = 'Lyric timing updated';
-  pushUiState({syncFeedback: amount + (Math.abs(ms) === 4000 ? ' · Limit reached' : '')});
+  pushUiState({syncFeedback: trackCorrection ? 'This track only · ' + trackCorrection + ' ms' : 'Automatic timing'});
   rebuildTrayMenu();
-}
-
-function syncToLine(trackId, timeMs) {
-  if (!clockSample || trackId !== currentTrackId || !Number.isFinite(timeMs)) return;
-  const { playback, at } = clockSample;
-  if (!playback.is_playing || !lyricResult.lines?.some(line => line.timeMs === timeMs)) {
-    pushUiState({syncFeedback: 'Play the song to match a line'});
-    return;
-  }
-  const position = playback.progress_ms + (performance.now() - at) * (playback.rate ?? 1);
-  // Use the timestamp the user actually tapped, even across a line transition.
-  const offset = timeMs - position;
-  if (Math.abs(offset) > 4000) {
-    pushUiState({syncFeedback: 'Tap the line when the vocals start'});
-    return;
-  }
-  setSync(Math.ceil(offset));
-}
-
-function getCurrentLyricIndex(lyrics, progressMs) {
-  if (!lyrics.length) return -1;
-  let index = -1;
-  for (let i = 0; i < lyrics.length; i += 1) {
-    if (progressMs >= lyrics[i].timeMs) index = i;
-    else break;
-  }
-  return index;
-}
-
-function buildDisplayedLines(lyrics, idx, progressMs) {
-  if (!lyrics.length) {
-    return {
-      prev: '',
-      line: '',
-      next: '',
-      instrumental: false,
-    };
-  }
-
-  if (idx < 0) {
-    return {
-      prev: '',
-      line: '',
-      next: lyrics[0].instrumental ? '' : lyrics[0].text,
-      instrumental: false,
-      lineProgress: 0,
-    };
-  }
-
-  const currentLyric = lyrics[idx];
-  const prevLyric = idx > 0 ? lyrics[idx - 1] : null;
-  const nextLyric = idx + 1 < lyrics.length ? lyrics[idx + 1] : null;
-
-  const lineDurationMs = nextLyric ? Math.max(300, nextLyric.timeMs - currentLyric.timeMs) : 2500;
-  const lineProgress = Math.max(0, Math.min(1, (progressMs - currentLyric.timeMs) / lineDurationMs));
-  return {
-    prev: prevLyric && !prevLyric.instrumental ? prevLyric.text : '',
-    line: currentLyric.text,
-    next: nextLyric && !nextLyric.instrumental ? nextLyric.text : '',
-    instrumental: !!currentLyric.instrumental,
-    lineProgress,
-  };
 }
 
 function pushStatus(message) {
@@ -587,7 +538,6 @@ function pushStatus(message) {
     theme: store.get('theme'),
     clickThrough: store.get('clickThrough'),
     autoHideWhenPaused: store.get('autoHideWhenPaused'),
-    lyricOffsetMs: store.get('lyricOffsetMs'),
   });
 }
 
@@ -600,7 +550,6 @@ function pushUiState(extra = {}) {
     theme: store.get('theme'),
     clickThrough: store.get('clickThrough'),
     autoHideWhenPaused: store.get('autoHideWhenPaused'),
-    lyricOffsetMs: store.get('lyricOffsetMs'),
     provider: store.get('provider'),
     ...extra,
   });
@@ -609,46 +558,34 @@ function pushUiState(extra = {}) {
 // Schedule boundaries locally between player samples. Each new sample replaces
 // the pending deadline, including after a seek, pause or track change.
 function renderClock() {
-    clearTimeout(lineTimer);
-    if (!clockSample) return;
-    const {playback, at} = clockSample;
-    const track = playback.item;
-    const elapsed = performance.now() - at;
-    const currentLyrics = lyricResult.lines || [];
-    const syncOffsetMs = store.get('lyricOffsetMs');
-    const rate = playback.is_playing ? (playback.rate ?? 1) : 0;
-    const rawProgressMs = (playback.progress_ms || 0) + elapsed * rate + syncOffsetMs;
-    const trackDurationMs = track.duration_ms || rawProgressMs;
-    const progressMs = Math.max(0, Math.min(trackDurationMs, rawProgressMs));
-    const idx = getCurrentLyricIndex(currentLyrics, progressMs);
-    const displayed = buildDisplayedLines(currentLyrics, idx, progressMs);
-    displayed.cue = currentLyrics[idx]?.timeMs;
-    displayed.nextCue = currentLyrics[idx + 1]?.timeMs;
-
-    pushUiState({
-      playing: playback.is_playing,
-      status: lyricStatus(track),
-      plain: lyricResult.text || '',
-      track: {
-        id: track.id,
-        name: track.name,
-        artist: track.artists.map((a) => a.name).join(', '),
-      },
-      current: displayed,
-    });
-    const next = currentLyrics[idx + 1];
-    if (rate > 0 && next && elapsed < 2500 && (!track.duration_ms || next.timeMs <= track.duration_ms)) {
-      const delay = (next.timeMs - rawProgressMs) / rate;
-      if (delay > 0 && delay < 2500) lineTimer = setTimeout(renderClock, Math.ceil(delay));
-    }
+  clearTimeout(lineTimer);
+  if (!clockSample || hiddenByPause || quitting || mainWindow.isDestroyed()) return;
+  const { playback } = clockSample;
+  const lines = lyricResult.lines || [];
+  const { index, deadline } = frameAt(clockSample, lines, performance.now(), trackCorrection);
+  if (deadline !== null) {
+    lineTimer = setTimeout(renderClock, Math.max(1, Math.ceil(deadline - performance.now())));
+  }
+  const status = Date.now() < warningUntil
+    ? 'Start playback in the selected Windows app to use controls.'
+    : lyricStatus(playback.item);
+  // Skip redundant DOM work. Settings are sent independently of line changes.
+  if (lastFrame?.index === index && lastFrame.result === lyricResult &&
+      lastFrame.playing === playback.is_playing && lastFrame.status === status) return;
+  lastFrame = { index, result: lyricResult, playing: playback.is_playing, status };
+  mainWindow.webContents.send('state:update', {
+    playing: playback.is_playing, status, plain: lyricResult.text || '',
+    current: displayedLines(lines, index)
+  });
 }
 
-async function pollPlayback(version) {
-  const apple = store.get('provider') === 'apple';
+async function pollPlayback(version, provider) {
+  const apple = provider === 'apple';
   try {
-    const provider = apple ? 'apple' : 'spotify';
-    const playback = media.playback(await media.request(provider, 'read'), provider);
-    if (generation !== version || Date.now() < warningUntil) return;
+    const data = await media.request(provider, 'read');
+    if (generation !== version || quitting) return;
+    const playback = media.playback(data, provider);
+    const now = performance.now();
     if (!playback || !playback.item) {
       if (currentTrackId) resetLyrics();
       if (hiddenByPause) mainWindow.showInactive();
@@ -657,15 +594,24 @@ async function pollPlayback(version) {
       return;
     }
 
+    const track = playback.item;
+    if (track.id !== currentTrackId) {
+      resetLyrics();
+      currentTrackId = track.id;
+      loadLyrics(track);
+    } else if (Date.now() >= retryAt) {
+      loadLyrics(track);
+    }
+    clockSample = { playback: stabilize(playback, clockSample, now), at: now };
     if (playback.is_playing) keepVisible = false;
     if (!keepVisible && !playback.is_playing && store.get('autoHideWhenPaused')) {
-      stopClock();
+      clearTimeout(lineTimer);
+      lastFrame = null;
       // A manually hidden window must stay hidden on resume.
       if (!overlayReady || mainWindow.isVisible()) {
         hiddenByPause = true;
         mainWindow.hide();
       }
-      pushUiState({ status: 'Paused. Overlay hidden until playback resumes.' });
       return;
     }
 
@@ -674,48 +620,29 @@ async function pollPlayback(version) {
       hiddenByPause = false;
     }
 
-    const track = playback.item;
-    if (!track.id) {
-      stopClock();
-      pushUiState({ status: 'No track metadata found.', current: null });
-      return;
-    }
-
-    if (track.id !== currentTrackId) {
-      resetLyrics();
-      currentTrackId = track.id;
-      loadLyrics(track);
-    } else if (Date.now() >= retryAt) {
-      loadLyrics(track);
-    }
-    const now = performance.now();
-    clockSample = { playback: stabilize(playback, clockSample, now), at: now };
     renderClock();
   } catch (err) {
-    if (generation !== version) return;
+    if (generation !== version || quitting) return;
     stopClock();
     pushUiState({ current: null, status: `Error: ${err.message}` });
   }
 }
 
 function startPlaybackPolling() {
-  if (playbackTimer) clearInterval(playbackTimer);
+  clearTimeout(playbackTimer);
   const version = ++generation;
-  let busy = false;
+  const provider = store.get('provider');
   async function tick() {
-    if (busy) return;
-    busy = true;
-    try { await pollPlayback(version); } finally { busy = false; }
+    const start = performance.now();
+    await pollPlayback(version, provider);
+    if (generation !== version || quitting) return;
+    const interval = !clockSample ? 500 : clockSample.playback.is_playing ? 150 : 250;
+    playbackTimer = setTimeout(tick, Math.max(15, interval - (performance.now() - start)));
   }
   tick();
-  playbackTimer = setInterval(tick, store.get('provider') === 'apple' ? 200 : 350);
 }
 
 app.whenReady().then(() => {
-  const existingOffset = Number(store.get('lyricOffsetMs')) || 0;
-  if (!Number.isFinite(existingOffset) || Math.abs(existingOffset) > 4000) {
-    store.set('lyricOffsetMs', DEFAULT_ADVANCE);
-  }
   createWindow();
   createTray();
   registerShortcuts();
@@ -724,9 +651,6 @@ app.whenReady().then(() => {
     if (!store.get('clickThrough') || controlHovered === hovered) return;
     controlHovered = hovered;
     mainWindow.setIgnoreMouseEvents(!hovered, { forward: true });
-  });
-  ipcMain.on('overlay:sync-line', (event, id, cue) => {
-    if (event.sender === mainWindow.webContents) syncToLine(id, cue);
   });
   ipcMain.handle('overlay:settings', (event) => {
     if (event.sender !== mainWindow.webContents) return;
@@ -768,10 +692,12 @@ app.whenReady().then(() => {
 });
 
 app.on('will-quit', () => {
+  generation++;
+  lyricRequest?.abort();
   updates?.stop();
   settingsPanel?.destroy();
   stopClock();
   media.stop();
   globalShortcut.unregisterAll();
-  if (playbackTimer) clearInterval(playbackTimer);
+  if (playbackTimer) clearTimeout(playbackTimer);
 });

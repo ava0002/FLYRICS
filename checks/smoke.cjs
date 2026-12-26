@@ -7,6 +7,7 @@ const { setTimeout: delay } = require('node:timers/promises');
 app.disableHardwareAcceleration();
 const profile = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'flyrics-check-'));
 app.setPath('userData', profile);
+fs.writeFileSync(path.join(profile, 'flyrics-data.json'), JSON.stringify({lyricOffsetMs:1850}));
 globalShortcut.register = () => true;
 const commands = [];
 let sample = { title: 'Fixture', artist: 'Test', duration: 90000, position: 0, playing: true };
@@ -47,10 +48,14 @@ async function test() {
   await until(() => !overlay.webContents.isLoading() && run("document.querySelector('#currentLine')?.textContent === 'A'"), 'Initial line');
   assert.equal(await run('document.title'), 'FLYRICS');
   assert(fs.existsSync(path.join(profile, 'flyrics-data.json')));
+  sample.playing = false;
   sample.position = 3000;
+  await until(() => run("document.querySelector('[data-action=toggle]').title === 'Play'"), 'Paused at 3s');
+  assert.equal(await run("document.querySelector('#currentLine').textContent"), 'A', 'Ignore global advance from earlier versions');
+  sample.position = 4000;
   await until(() => run("document.querySelector('#currentLine').textContent === 'B'"), 'Seek');
   sample.playing = false;
-  for (const [position, expected] of [[10000,'B'], [13500,'B'], [15500,'C'], [19000,'🎵'], [22000,'D']]) {
+  for (const [position, expected] of [[3999,'A'], [4000,'B'], [15500,'B'], [16000,'C'], [19999,'C'], [20000,'🎵'], [22999,'🎵'], [23000,'D']]) {
     sample.position = position;
     await delay(320);
     assert.equal(await run("document.querySelector('#currentLine').textContent"), expected);
@@ -69,6 +74,14 @@ async function test() {
   async function choose(label) {
     await until(() => menu("!!Array.from(document.querySelectorAll('button')).find(b => b.textContent === " + JSON.stringify(label) + " && (b.click(), true))"), label);
   }
+  await choose('Timing · Automatic');
+  await choose('Delay Lyrics 100 ms');
+  await menu("document.querySelector('.back').click()");
+  sample.title = 'New fixture';
+  sample.playing = false;
+  sample.position = 4000;
+  await until(() => run("document.querySelector('#status').textContent.includes('New fixture')"), 'Track changed');
+  assert.equal(await run("document.querySelector('#currentLine').textContent"), 'B', 'Tuning resets with a new recording');
   await choose('Theme');
   await choose('Neon Pulse');
   await menu("document.querySelector('.back').click()");

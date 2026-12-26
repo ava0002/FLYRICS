@@ -32,7 +32,6 @@ document.querySelectorAll('button[data-action]').forEach(button => {
     window.overlayApi.control(button.dataset.action);
   });
 });
-let lastCurrentLine = '';
 let lastInstrumental = false;
 let tapCount = 0;
 let tapTimer = null;
@@ -44,25 +43,15 @@ function swapLine(target, text) {
   target._transition?.cancel();
   const words = document.createElement('span');
   words.textContent = text;
-  if (text && target !== prevEl) {
-    words.className = 'sync-words';
-    words.title = 'Click when you hear this line to sync lyrics';
-    words.addEventListener('pointerdown', event => {
-      if (event.button === 0 && Number.isFinite(target.cue)) {
-        window.overlayApi.syncLine(target.trackId, target.cue);
-      }
-    });
-    words.addEventListener('click', event => event.stopPropagation());
-  }
   target.replaceChildren(words);
   if (text && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
     const active = target === currentEl || target === focusEl;
     target._transition = target.animate(
       [
-        { opacity: active ? 0.72 : 0.28, transform: 'translateY(4px) scale(0.975)' },
+        { opacity: active ? 0.95 : 0.45, transform: 'translateY(4px) scale(0.975)' },
         { opacity: 1, transform: 'translateY(0) scale(1)' }
       ],
-      { duration: active ? 300 : 340, easing: 'cubic-bezier(0.2, 0.75, 0.25, 1)' }
+      { duration: active ? 100 : 180, easing: 'cubic-bezier(0.2, 0.75, 0.25, 1)' }
     );
   }
   return true;
@@ -154,10 +143,6 @@ window.overlayApi.onStateUpdate((state) => {
   }
 
   if (state.current) {
-    for (const target of [currentEl, focusEl, nextEl]) {
-      target.trackId = state.track?.id;
-      target.cue = target === nextEl ? state.current.nextCue : state.current.cue;
-    }
     const activeLine = state.current.line || '';
     const isInstrumental = Boolean(state.current.instrumental);
 
@@ -171,7 +156,7 @@ window.overlayApi.onStateUpdate((state) => {
     focusEl.classList.toggle('show', Boolean(activeLine));
 
     if (changed || modeChanged || lastInstrumental !== isInstrumental) fitLyrics();
-    lastCurrentLine = activeLine;
+
     lastInstrumental = isInstrumental;
     return;
   }
@@ -184,7 +169,7 @@ window.overlayApi.onStateUpdate((state) => {
     swapLine(nextEl, '');
     swapLine(focusEl, '');
     focusEl.classList.remove('show');
-    lastCurrentLine = '';
+
     lastInstrumental = false;
   }
 });

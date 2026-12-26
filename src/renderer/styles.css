@@ -268,5 +268,4 @@ button:hover { background: color-mix(in srgb, var(--accent) 23%, transparent); }
   line-height: 1.55;
 }
 
-.sync-words { -webkit-app-region: no-drag; cursor: pointer; }
 .status.sync-feedback { color: var(--text); font-weight: 800; font-size: calc(14px * var(--fit, 1)); }

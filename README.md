@@ -14,6 +14,12 @@ Start playback in the Windows desktop player. Open the gear menu and choose **Mu
 
 Wrapped lyrics scale to fit the overlay. In very small windows the active line takes priority and unusually long text can scroll. The 🎵 indicator appears only for explicitly marked music cues lasting at least two seconds.
 
+## Automatic lyric timing
+
+FLYRICS follows the selected Windows player's timeline, schedules changes between player reports and rechecks after pauses and seeks. A timed line starts at its first word when that timestamp is available. Recording selection uses the title, artist, album and duration to reduce matches to different edits.
+
+No calibration is needed. Legacy global timing offsets are ignored. Optional corrections in **Timing · Automatic** apply to the current track only. An incorrect source timestamp or delayed audio output can still cause audible misalignment. Plain lyrics remain scrollable when no reliable timed version is found.
+
 ## Updates
 
 Install v2.1.2 or newer manually once. The Windows app checks GitHub Releases at startup and every six hours while running. You can also right-click the FLYRICS tray icon and choose **Check for Updates**. If offline, playback controls keep working and you can retry later.
@@ -28,10 +34,9 @@ Update checks contact GitHub without sending track information. Installers are u
 | --- | --- |
 | Ctrl + Shift + M | Switch between one and three lines |
 | Ctrl + Shift + Up or Down | Change overlay size |
-| Ctrl + Shift + Left or Right | Adjust timing by 100 ms |
 | Ctrl + Shift + I | Toggle click-through |
 
-Click a displayed line when you hear it to adjust synchronization. Click the tray icon to restore a hidden window. Use **Quit** in the tray menu to exit.
+Click the tray icon to restore a hidden window. Use **Quit** in the tray menu to exit.
 
 ## Existing installations
 
@@ -51,6 +56,7 @@ npm start
 ```powershell
 npm test
 npm run test:ui
+npm run test:timing
 npm run dist
 ```
 
