@@ -40,6 +40,17 @@ async function until(check, label) {
   }
   throw Error(label + ' timed out. ' + errors.join(' '));
 }
+// Exercise the packaged tray and settings IPC without any network or real installer.
+const updater = new (require('node:events').EventEmitter)();
+let completeDownload, installs = 0;
+updater.checkForUpdates = async () => ({isUpdateAvailable:true, updateInfo:{
+  version:'9.0.0',files:[{url:'FLYRICS-Setup-x64.exe',sha512:'fixture'}]}});
+updater.downloadUpdate = () => new Promise(resolve => { completeDownload = resolve; });
+updater.quitAndInstall = () => { installs++; };
+const updateModule = require('../src/updates');
+const makeUpdates = updateModule.createUpdates;
+updateModule.createUpdates = options => makeUpdates({...options,updater,notify:()=>{}});
+Object.defineProperty(app, 'isPackaged', {value:true});
 require('../src/main');
 async function test() {
   await app.whenReady();
@@ -74,6 +85,16 @@ async function test() {
   async function choose(label) {
     await until(() => menu("!!Array.from(document.querySelectorAll('button')).find(b => b.textContent === " + JSON.stringify(label) + " && (b.click(), true))"), label);
   }
+  await until(() => menu("document.querySelector('main > button:first-child')?.textContent === 'Download Update'"), 'Gear update action');
+  assert.equal(await menu("document.querySelectorAll('#update').length"),1);
+  assert.equal(await menu("document.body.innerText.includes('Check for Updates')"),false);
+  await choose('Download Update');
+  await until(() => !!completeDownload, 'Download requested');
+  updater.emit('download-progress',{percent:42});
+  await until(() => menu("document.querySelector('#update:disabled')?.textContent === 'Downloading… 42%'"), 'Gear progress');
+  completeDownload(['fixture']);
+  await choose('Install & Restart');
+  await until(() => installs === 1, 'Install requested');
   await choose('Timing · Automatic');
   await choose('Delay Lyrics 100 ms');
   await menu("document.querySelector('.back').click()");

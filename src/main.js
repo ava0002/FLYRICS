@@ -409,7 +409,7 @@ function rebuildTrayMenu() {
     },
   ];
   settingsActions = items;
-  // Keep installation actions in the native menu only, outside renderer IPC.
+  // Keep the full update menu in the tray. Settings has a separate, stable action.
   const nativeItems = updates
     ? [...items.slice(0, -1), ...updates.menu(), {type: 'separator'}, items.at(-1)]
     : items;
@@ -422,10 +422,11 @@ function refreshPanel() {
   const describe = ({label, type, checked, submenu}) => ({
     label, type, checked, children: submenu?.map(describe),
   });
-  settingsPanel.webContents.send('settings:items', settingsActions.map(describe), store.get('zoom'));
+  settingsPanel.webContents.send('settings:items', settingsActions.map(describe), updates?.settingsButton());
 }
 
 function openPanel() {
+  updates?.onSettingsOpen();
   if (!settingsPanel) {
     const panel = settingsPanel = new BrowserWindow({
       show: false, frame: false, skipTaskbar: true, resizable: false,
@@ -655,6 +656,10 @@ app.whenReady().then(() => {
   ipcMain.handle('overlay:settings', (event) => {
     if (event.sender !== mainWindow.webContents) return;
     openPanel();
+  });
+  ipcMain.on('settings:update-action', (event, action) => {
+    if (event.sender !== settingsPanel?.webContents || !settingsPanel.isVisible()) return;
+    updates?.settingsAction(action);
   });
   ipcMain.on('settings:fit', (event, height) => {
     if (event.sender !== settingsPanel?.webContents || !Number.isInteger(height)) return;

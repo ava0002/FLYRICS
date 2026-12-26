@@ -24,7 +24,9 @@ No calibration is needed. Legacy global timing offsets are ignored. Optional cor
 
 Install v2.1.2 or newer manually once. The Windows app checks GitHub Releases at startup and every six hours while running. You can also right-click the FLYRICS tray icon and choose **Check for Updates**. If offline, playback controls keep working and you can retry later.
 
-Choose **What's New** to see release notes or **Download Update** to download in the background. The tray menu shows progress. Once the installer passes its checksum check, choose **Install & Restart** or **Remind Me Later**. Reminders run after six hours while the app stays open. Quitting normally does not install updates. The installer uses the existing preferences folder.
+Starting with v2.1.4, open the gear menu when an update is available. **Download Update** appears at the top, shows progress and changes to **Install & Restart** after verification. When you are up to date, the button stays hidden.
+
+In the tray, choose **What's New** to see release notes or **Download Update** to download in the background. The tray menu shows progress. Once the installer passes its checksum check, choose **Install & Restart** or **Remind Me Later**. Reminders run after six hours while the app stays open. Quitting normally does not install updates. The installer uses the existing preferences folder.
 
 Update checks contact GitHub without sending track information. Installers are unsigned. The SHA-512 check compares a download with GitHub's release metadata and does not authenticate a Windows publisher.
 

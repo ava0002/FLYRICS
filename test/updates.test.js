@@ -78,3 +78,48 @@ test('Progress, duplicate clicks, explicit restart and installation errors', asy
   updater.emit('error',Error('blocked'));
   assert(find('Check for Updates'));
 });
+
+test('Gear offers one action for each phase and ignores stale clicks', async () => {
+  const {ui,updater,installs,find} = fixture();
+  assert.equal(ui.settingsButton(),null);
+  await ui.start();
+  assert.deepEqual(ui.settingsButton(),{label:'Download Update',action:'download'});
+  await ui.settingsAction('install');
+  assert.deepEqual(installs,[]);
+  const task = ui.settingsAction('download');
+  updater.emit('download-progress',{percent:63});
+  assert.deepEqual(ui.settingsButton(),{label:'Downloading… 63%'});
+  await task;
+  assert(find('Install && Restart'));
+  assert.deepEqual(ui.settingsButton(),{label:'Install & Restart',action:'install'});
+  await ui.settingsAction('download');
+  assert.deepEqual(installs,[]);
+  await ui.settingsAction('install');
+  await ui.settingsAction('install');
+  assert.deepEqual(installs,[[false,true]]);
+});
+
+test('Gear stays unchanged when current or offline and avoids repeated checks', async () => {
+  const {ui,updater} = fixture();
+  let checks = 0;
+  updater.checkForUpdates = async () => { checks++; return {isUpdateAvailable:false}; };
+  await ui.onSettingsOpen();
+  await ui.onSettingsOpen();
+  assert.equal(checks,1);
+  assert.equal(ui.settingsButton(),null);
+  updater.checkForUpdates = async () => {throw Error('offline');};
+  await ui.start();
+  assert.equal(ui.settingsButton(),null);
+});
+
+test('A failed download can be retried from settings without triggering installation', async () => {
+  const {ui,updater,installs} = fixture();
+  await ui.start();
+  updater.downloadUpdate = async () => {throw Error('network');};
+  await ui.settingsAction('download');
+  assert.equal(ui.settingsButton().action,'retry');
+  updater.downloadUpdate = async () => ['verified'];
+  await ui.settingsAction('retry');
+  assert.equal(ui.settingsButton().action,'install');
+  assert.deepEqual(installs,[]);
+});

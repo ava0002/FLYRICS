@@ -7,6 +7,7 @@ const node = (tag, parent, text = '') => {
 };
 let items = [];
 let group = null;
+let updateButton = null;
 function render() {
   if (!items.length) return;
   const focus = document.activeElement.id;
@@ -25,8 +26,16 @@ function render() {
       else window.settings.choose(group, i);
     };
   }
-  if (group === null) items.forEach(entry);
-  else {
+  if (group === null) {
+    if (updateButton) {
+      const {label, action} = updateButton;
+      const button = node('button', fragment, label);
+      button.id = 'update';
+      button.disabled = !action;
+      button.onclick = () => window.settings.updateAction(action);
+    }
+    items.forEach(entry);
+  } else {
     const back = node('button', fragment, '‹  ' + items[group].label);
     back.className = 'back';
     back.onclick = () => { group = null; render(); };
@@ -37,8 +46,14 @@ function render() {
   window.settings.fit(main.lastElementChild.offsetTop + main.lastElementChild.offsetHeight + 5);
   if (focus) document.getElementById(focus)?.focus({preventScroll:true});
 }
-window.settings.update(data => { items = data; render(); });
-window.addEventListener('blur', () => { group = null; render(); });
+window.settings.update((data, button) => {
+  items = data;
+  const appeared = !updateButton && button;
+  updateButton = button;
+  render();
+  if (appeared && group === null) main.scrollTop = 0;
+});
+window.addEventListener('blur', () => { group = null; main.scrollTop = 0; render(); });
 window.addEventListener('keydown', e => {
   if (e.key === 'ArrowLeft' || e.key === 'Escape') { group = null; render(); }
 });

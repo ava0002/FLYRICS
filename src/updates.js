@@ -9,6 +9,7 @@ function createUpdates({ updater, version, refresh, notify, openNotes, timers = 
   updater.disableDifferentialDownload = true;
 
   let phase = 'idle', latest, progress = 0, interval, reminder;
+  let lastCheck = 0;
   function set(next) {
     phase = next;
     refresh();
@@ -28,6 +29,7 @@ function createUpdates({ updater, version, refresh, notify, openNotes, timers = 
   }
   async function check(manual = false) {
     if (['checking', 'downloading', 'installing', 'ready'].includes(phase)) return;
+    lastCheck = Date.now();
     const previous = latest;
     set('checking');
     try {
@@ -106,8 +108,30 @@ function createUpdates({ updater, version, refresh, notify, openNotes, timers = 
     }
     return items;
   }
+  // One contextual action. Never let a stale download click become an install.
+  function settingsButton() {
+    switch (phase) {
+      case 'available': return {label: 'Download Update', action: 'download'};
+      case 'downloading': return {label: 'Downloading… ' + progress + '%'};
+      case 'ready': return {label: 'Install & Restart', action: 'install'};
+      case 'installing': return {label: 'Starting installer…'};
+      case 'failed': return {label: 'Retry Update', action: 'retry'};
+      default: return null;
+    }
+  }
   return {
-    menu,
+    menu, settingsButton,
+    onSettingsOpen() {
+      if (['idle','current','offline'].includes(phase) && Date.now() - lastCheck >= 60000) {
+        return check();
+      }
+    },
+    async settingsAction(action) {
+      if (!action || settingsButton()?.action !== action) return;
+      if (action === 'install') return install();
+      if (action === 'retry') await check();
+      if (phase === 'available') return download();
+    },
     start() {
       if (interval) return;
       interval = timers.setInterval(() => check(), SIX_HOURS);
