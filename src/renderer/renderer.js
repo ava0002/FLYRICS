@@ -59,7 +59,7 @@ function swapLine(target, text) {
     const active = target === currentEl || target === focusEl;
     target._transition = target.animate(
       [
-        { opacity: active ? 0.72 : 0.28, transform: 'translateY(12px) scale(0.975)' },
+        { opacity: active ? 0.72 : 0.28, transform: 'translateY(4px) scale(0.975)' },
         { opacity: 1, transform: 'translateY(0) scale(1)' }
       ],
       { duration: active ? 300 : 340, easing: 'cubic-bezier(0.2, 0.75, 0.25, 1)' }
@@ -68,6 +68,40 @@ function swapLine(target, text) {
   return true;
 }
 
+const lyricsArea = document.getElementById('lyricsArea');
+const contextLines = document.getElementById('contextLines');
+
+// Measure after wrapping, since the same character count can span different rows.
+function fitLyrics() {
+  if (!lyricsArea.clientHeight) return;
+  const block = overlay.classList.contains('mode-focus') ? focusEl : contextLines;
+  lyricsArea.classList.remove('active-only', 'scrollable');
+  const height = lyricsArea.clientHeight - 8; // Reserve space for the entry animation.
+  function fits(percent) {
+    lyricsArea.style.setProperty('--fit', percent / 100);
+    return block.offsetHeight <= height;
+  }
+  if (fits(100)) return;
+  if (!fits(65)) {
+    // Prioritize the active line over shrinking all three to unreadable sizes.
+    lyricsArea.classList.add('active-only');
+    if (!fits(65)) {
+      lyricsArea.classList.add('scrollable');
+      lyricsArea.scrollTop = 0;
+      return;
+    }
+  }
+  let low = 65, high = 100;
+  while (high - low > 1) {
+    const middle = Math.floor((low + high) / 2);
+    if (fits(middle)) low = middle;
+    else high = middle;
+  }
+  lyricsArea.style.setProperty('--fit', low / 100);
+}
+
+new ResizeObserver(fitLyrics).observe(lyricsArea, { box: 'border-box' });
+document.fonts.addEventListener('loadingdone', fitLyrics);
 let feedbackTimer;
 let latestStatus = statusEl.textContent;
 window.overlayApi.onStateUpdate((state) => {
@@ -88,6 +122,7 @@ window.overlayApi.onStateUpdate((state) => {
   if (state.theme) {
     overlay.dataset.theme = state.theme;
   }
+  const modeChanged = state.mode && !overlay.classList.contains('mode-' + state.mode);
   if (state.mode) {
     overlay.classList.toggle('mode-focus', state.mode === 'focus');
     overlay.classList.toggle('mode-context', state.mode === 'context');
@@ -127,17 +162,21 @@ window.overlayApi.onStateUpdate((state) => {
     const isInstrumental = Boolean(state.current.instrumental);
 
     overlay.classList.toggle('instrumental', isInstrumental);
-    swapLine(prevEl, state.current.prev || '');
-    swapLine(currentEl, activeLine);
-    swapLine(nextEl, state.current.next || '');
-    swapLine(focusEl, activeLine);
+    const changed = [
+      swapLine(prevEl, state.current.prev || ''),
+      swapLine(currentEl, activeLine),
+      swapLine(nextEl, state.current.next || ''),
+      swapLine(focusEl, activeLine),
+    ].some(Boolean);
     focusEl.classList.toggle('show', Boolean(activeLine));
 
+    if (changed || modeChanged || lastInstrumental !== isInstrumental) fitLyrics();
     lastCurrentLine = activeLine;
     lastInstrumental = isInstrumental;
     return;
   }
 
+  if (modeChanged) fitLyrics();
   if (state.current === null) {
     overlay.classList.remove('instrumental');
     swapLine(prevEl, '');

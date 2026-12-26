@@ -16,7 +16,9 @@ require('../src/media').request = async (_, action) => {
   return { ok: true };
 };
 require('../src/lyrics').lookup = async () => ({
-  kind: 'synced', lines: [{ timeMs: 0, text: 'A' }, { timeMs: 4000, text: 'B' }]
+  kind: 'synced', lines: [{ timeMs: 0, text: 'A' }, { timeMs: 4000, text: 'B' },
+    { timeMs: 15000, text: '🎵' }, { timeMs: 16000, text: 'C' },
+    { timeMs: 20000, text: '[Instrumental]' }, { timeMs: 23000, text: 'D' }]
 });
 
 // Keep both windows off the user's desktop while exercising their real renderers.
@@ -47,6 +49,14 @@ async function test() {
   assert(fs.existsSync(path.join(profile, 'flyrics-data.json')));
   sample.position = 3000;
   await until(() => run("document.querySelector('#currentLine').textContent === 'B'"), 'Seek');
+  sample.playing = false;
+  for (const [position, expected] of [[10000,'B'], [13500,'B'], [15500,'C'], [19000,'🎵'], [22000,'D']]) {
+    sample.position = position;
+    await delay(320);
+    assert.equal(await run("document.querySelector('#currentLine').textContent"), expected);
+    assert.equal(await run("document.querySelector('#prevLine').textContent + document.querySelector('#nextLine').textContent").then(s => /🎵|Instrumental/.test(s)), false);
+  }
+  sample.playing = true;
   await run("overlayApi.setMode('focus')");
   await until(() => run("document.querySelector('#overlay').classList.contains('mode-focus')"), 'Mode');
   await run("document.querySelectorAll('[data-action]').forEach(b => b.click())");

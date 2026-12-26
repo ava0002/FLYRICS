@@ -33,9 +33,7 @@ const store = new Store({
   },
 });
 
-const MUSIC_SYMBOL = '🎵';
-const MIN_INSTRUMENTAL_GAP_MS = 5200;
-const MIN_BOUNDARY_BUFFER_MS = 1100;
+const { prepareLines } = require('./cues');
 
 let quitting = false;
 app.on('before-quit', () => { quitting = true; });
@@ -121,6 +119,7 @@ async function loadLyrics(track) {
   }
   if (signal.aborted || !result) return;
   lyricRequest.abort();
+  if (result.lines) result = {...result, lines: prepareLines(result.lines, track.duration_ms)};
   if (!lyricResult.text || result.lines || result.text) lyricResult = result;
   renderClock();
   if (result.retry && retries < 3) retryAt = Date.now() + [8000, 20000, 60000][retries++];
@@ -513,14 +512,6 @@ function syncToLine(trackId, timeMs) {
   setSync(Math.ceil(offset));
 }
 
-function normalizeText(value) {
-  return (value || '')
-    .toLowerCase()
-    .replace(/[^\w\s]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
 function getCurrentLyricIndex(lyrics, progressMs) {
   if (!lyrics.length) return -1;
   let index = -1;
@@ -529,34 +520,6 @@ function getCurrentLyricIndex(lyrics, progressMs) {
     else break;
   }
   return index;
-}
-
-function isInstrumentalCue(text) {
-  const normalized = normalizeText(text);
-  if (!normalized && String(text || '').includes(MUSIC_SYMBOL)) return true;
-
-  return (
-    normalized === 'instrumental' ||
-    normalized === 'interlude' ||
-    normalized === 'music' ||
-    normalized === 'musical interlude' ||
-    /\b(instrumental|interlude)\b/.test(normalized) ||
-    /^[♪♫🎵🎶\s]+$/u.test(String(text || '').trim())
-  );
-}
-
-function shouldShowGapMarker(previousTimeMs, nextTimeMs, progressMs) {
-  if (!Number.isFinite(previousTimeMs) || !Number.isFinite(nextTimeMs)) return false;
-
-  const gapMs = nextTimeMs - previousTimeMs;
-  if (gapMs < MIN_INSTRUMENTAL_GAP_MS) return false;
-
-  const elapsedIntoGap = progressMs - previousTimeMs;
-  const remainingGap = nextTimeMs - progressMs;
-
-  // Only show the icon well inside long gaps, never right after or before a lyric line.
-  const boundaryBufferMs = Math.max(MIN_BOUNDARY_BUFFER_MS, Math.min(1900, Math.floor(gapMs * 0.22)));
-  return elapsedIntoGap >= boundaryBufferMs && remainingGap >= boundaryBufferMs;
 }
 
 function buildDisplayedLines(lyrics, idx, progressMs) {
@@ -573,7 +536,7 @@ function buildDisplayedLines(lyrics, idx, progressMs) {
     return {
       prev: '',
       line: '',
-      next: lyrics[0].text,
+      next: lyrics[0].instrumental ? '' : lyrics[0].text,
       instrumental: false,
       lineProgress: 0,
     };
@@ -585,17 +548,11 @@ function buildDisplayedLines(lyrics, idx, progressMs) {
 
   const lineDurationMs = nextLyric ? Math.max(300, nextLyric.timeMs - currentLyric.timeMs) : 2500;
   const lineProgress = Math.max(0, Math.min(1, (progressMs - currentLyric.timeMs) / lineDurationMs));
-  const explicitInstrumental = isInstrumentalCue(currentLyric.text);
-  // Do not replace sustained vocals with a gap marker after just one second.
-  const longGapMarker = nextLyric && progressMs - currentLyric.timeMs >= 5000 &&
-    shouldShowGapMarker(currentLyric.timeMs, nextLyric.timeMs, progressMs);
-  const instrumental = explicitInstrumental || longGapMarker;
-
   return {
-    prev: prevLyric ? prevLyric.text : '',
-    line: instrumental ? MUSIC_SYMBOL : currentLyric.text,
-    next: nextLyric ? nextLyric.text : '',
-    instrumental,
+    prev: prevLyric && !prevLyric.instrumental ? prevLyric.text : '',
+    line: currentLyric.text,
+    next: nextLyric && !nextLyric.instrumental ? nextLyric.text : '',
+    instrumental: !!currentLyric.instrumental,
     lineProgress,
   };
 }

@@ -87,7 +87,9 @@ body {
   backdrop-filter: blur(12px);
   border: 1px solid rgba(255, 255, 255, 0.14);
   display: grid;
-  grid-template-rows: auto 1fr;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  overflow: hidden;
   gap: 10px;
 }
 
@@ -101,22 +103,39 @@ body {
   overflow: hidden;
 }
 
-.context-wrap,
-.focus {
-  align-self: center;
+#lyricsArea {
+  --fit: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: safe center;
+  min-height: 0;
+  overflow: clip;
+  padding-block: 4px;
+  overflow-wrap: anywhere;
+}
+
+#lyricsArea.active-only .prev,
+#lyricsArea.active-only .next {
+  display: none;
+}
+
+#lyricsArea.scrollable {
+  overflow-y: auto;
+  scrollbar-width: thin;
+  -webkit-app-region: no-drag;
 }
 
 .line {
   line-height: 1.26;
   font-weight: 510;
   letter-spacing: -0.012em;
-  transition: transform 360ms cubic-bezier(0.22, 1, 0.36, 1), opacity 320ms ease, font-size 260ms ease, filter 280ms ease;
+  transition: transform 360ms cubic-bezier(0.22, 1, 0.36, 1), opacity 320ms ease, filter 280ms ease;
   will-change: transform, opacity;
   text-wrap: balance;
 }
 
 .focus {
-  font-size: 32px;
+  font-size: calc(32px * var(--fit, 1));
   font-weight: 750;
   letter-spacing: -0.028em;
   opacity: 0;
@@ -130,19 +149,19 @@ body {
 
 .context-wrap {
   display: grid;
-  gap: 8px;
+  gap: calc(8px * var(--fit));
 }
 
 .prev,
 .next {
-  font-size: 18px;
+  font-size: calc(18px * var(--fit, 1));
   color: rgba(244, 246, 248, 0.58);
   opacity: 0.8;
   filter: none;
 }
 
 .current {
-  font-size: 30px;
+  font-size: calc(30px * var(--fit, 1));
   font-weight: 750;
   letter-spacing: -0.028em;
   color: var(--text);
@@ -206,16 +225,16 @@ body {
 
 @media (max-width: 520px) {
   .focus {
-    font-size: 24px;
+    font-size: calc(24px * var(--fit, 1));
   }
 
   .current {
-    font-size: 24px;
+    font-size: calc(24px * var(--fit, 1));
   }
 
   .prev,
   .next {
-    font-size: 14px;
+    font-size: calc(14px * var(--fit, 1));
   }
 }
 
@@ -236,8 +255,7 @@ button { -webkit-app-region: no-drag; border: 0; border-radius: 8px; background:
 #settings:hover, #settings:focus-visible { color: var(--text); }
 button:hover { background: color-mix(in srgb, var(--accent) 23%, transparent); }
 
-#overlay.unsynced .glass { grid-template-rows: auto minmax(0, 1fr); }
-#overlay.unsynced .focus, #overlay.unsynced .context-wrap { display: none; }
+#overlay.unsynced #lyricsArea { display: none; }
 #plain {
   -webkit-app-region: no-drag;
   white-space: pre-wrap;
@@ -251,4 +269,4 @@ button:hover { background: color-mix(in srgb, var(--accent) 23%, transparent); }
 }
 
 .sync-words { -webkit-app-region: no-drag; cursor: pointer; }
-.status.sync-feedback { color: var(--text); font-weight: 800; font-size: 14px; }
+.status.sync-feedback { color: var(--text); font-weight: 800; font-size: calc(14px * var(--fit, 1)); }

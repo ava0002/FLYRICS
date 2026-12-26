@@ -1,3 +1,4 @@
+const {isMusicCue} = require('./cues');
 const cache = new Map();
 const cooldown = new Map();
 const primary = 'https://lrclib.net/api/';
@@ -15,12 +16,18 @@ function parseLrc(raw) {
   for (const row of raw.split(/\r?\n/)) {
     const tag = /\[(\d+):(\d{2})(?:[.:](\d+))?\]/g;
     const text = row.replace(tag, '').replace(/<\d+:\d+(?:\.\d+)?>/g, '').trim();
-    if (!text) continue;
     for (const [, m, s, f = ''] of row.matchAll(tag)) {
       lines.push({ timeMs: Math.max(0, (+m * 60 + +s) * 1000 + Number((f+'000').slice(0,3)) - offset), text });
     }
   }
-  return lines.sort((a,b) => a.timeMs - b.timeMs);
+  lines.sort((a,b) => a.timeMs - b.timeMs);
+  // An empty timestamp can explicitly end a music cue.
+  return lines.filter((line, i) => {
+    if (line.text) return true;
+    const previous = lines[i - 1];
+    if (previous && isMusicCue(previous.text)) previous.endMs = line.timeMs;
+    return false;
+  });
 }
 
 function rank(track, row) {
@@ -43,14 +50,28 @@ function decode(s) {
   return s.replace(/&(amp|lt|gt|quot|apos|#39);/g,(_,k)=>({amp:'&',lt:'<',gt:'>',quot:'"'})[k]||"'");
 }
 
+function ttmlMs(value) {
+  if (value.endsWith('ms')) return Math.round(parseFloat(value));
+  const parts = value.replace(/s$/, '').split(':');
+  return Math.round(parts.reduce((sum,part) => sum * 60 + Number(part), 0) * 1000);
+}
+
 function parseTtml(xml) {
   const lines=[];
   for(const [,attrs,body] of xml.matchAll(/<p\b([^>]*)>([\s\S]*?)<\/p>/gi)) {
-    const time=attrs.match(/\bbegin=["']([\d:.]+)s?["']/)?.[1];
+    const time=attrs.match(/\bbegin=["']([\d:.]+(?:ms|s)?)["']/)?.[1];
     if(!time) continue;
-    const seconds=time.split(':').reduce((sum,v)=>sum*60+Number(v),0);
+    const timeMs = ttmlMs(time);
     const text=decode(body.replace(/<[^>]*>/g,'')).trim();
-    if(text && Number.isFinite(seconds)) lines.push({timeMs:Math.round(seconds*1000),text});
+    if (!text || !Number.isFinite(timeMs)) continue;
+    const line = {timeMs, text};
+    if (isMusicCue(text)) {
+      const end = attrs.match(/\bend=["']([\d:.]+(?:ms|s)?)["']/)?.[1];
+      const duration = attrs.match(/\bdur=["']([\d:.]+(?:ms|s)?)["']/)?.[1];
+      if (end) line.endMs = ttmlMs(end);
+      else if (duration) line.endMs = line.timeMs + ttmlMs(duration);
+    }
+    lines.push(line);
   }
   return lines.sort((a,b)=>a.timeMs-b.timeMs);
 }
@@ -62,10 +83,12 @@ function parseQQ(raw,track) {
   if(name && clean(title(name))!==clean(title(track.name))) return [];
   if(artist && !/^(various artists|群星)$/i.test(artist) && clean(lead(artist))!==clean(lead(track.artists[0].name))) return [];
   const lines=[];
-  for(const [,ms,line] of body.matchAll(/\[(\d+),\d+\]([^\r\n\[]+)/g)) {
+  for(const [,ms,duration,line] of body.matchAll(/\[(\d+),(\d+)\]([^\r\n\[]+)/g)) {
     const text=line.replace(/\(\d+,\d+(?:,\d+)?\)/g,'').trim();
     if(!text || (+ms===0 && clean(text).startsWith(clean(track.name)))) continue;
-    lines.push({timeMs:Number(ms),text});
+    const cue = {timeMs:Number(ms),text};
+    if (isMusicCue(text)) cue.endMs = Number(ms) + Number(duration);
+    lines.push(cue);
   }
   return lines.length?lines:parseLrc(body);
 }

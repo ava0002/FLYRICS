@@ -12,6 +12,8 @@ Run [FLYRICS-Setup-x64.exe](https://github.com/ava0002/FLYRICS/releases/latest/d
 
 Start playback in the Windows desktop player. Open the gear menu and choose **Music Source** to switch from Apple Music to Spotify. Windows provides playback information. Lyrics lookup requires internet access and sends track metadata to external lyrics providers. Some songs only have unsynchronized lyrics or no matching lyrics.
 
+Wrapped lyrics scale to fit the overlay. In very small windows the active line takes priority and unusually long text can scroll. The 🎵 indicator appears only for explicitly marked music cues lasting at least two seconds.
+
 ## Controls
 
 | Shortcut | Action |
